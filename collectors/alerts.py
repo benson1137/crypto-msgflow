@@ -73,11 +73,20 @@ def _send_lark_cli(chat_id: str, message: str):
     """
     import json
     import os
+    import shutil
     import subprocess
+
+    # Find lark-cli in PATH (subprocess doesn't inherit full shell PATH in cron)
+    lark_cli = shutil.which("lark-cli")
+    if not lark_cli:
+        # Fallback: common NVM install location
+        lark_cli = os.path.expanduser("~/.nvm/versions/node/v24.15.0/bin/lark-cli")
+        if not os.path.exists(lark_cli):
+            raise RuntimeError("lark-cli not found in PATH or NVM default location")
 
     env = {**os.environ, **_lark_env()}
     proc = subprocess.run(
-        ["lark-cli", "im", "+messages-send", "--chat-id", chat_id,
+        [lark_cli, "im", "+messages-send", "--chat-id", chat_id,
          "--text", message],
         env=env, capture_output=True, text=True, timeout=30,
     )

@@ -12,6 +12,8 @@ dependencies = [
     "feedparser>=6.0.0",
     "python-telegram-bot>=21.0",
     "schedule>=1.2.0",
+    "numpy>=2.4.6",
+    "pandas>=3.0.5",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +30,9 @@ gdelt = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["collectors", "watchers", "scripts"]
 
 [tool.ruff]
 line-length = 100

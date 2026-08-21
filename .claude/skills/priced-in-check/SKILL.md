@@ -30,16 +30,17 @@ description: 把 OI/funding 分位 + breadth 翻译成"已 price in 的程度"�
 - **funding 分位 → `granularity='1h'`**（`okx_oi_1h` 骨架，~30 天）。funding 历史端点只有 ~33 天，没有 1d 层。funding 有界（OKX ±0.375%），30 天窗够反映近期失衡。
 
 ```sql
--- OI 分位：1d 样本（180 天基底），当前值用 rt15 实时定位
+-- OI 分位：1d 样本（90 天基底），当前值用最新 1d 数据点（同粒度对比）
 WITH oi_hist AS (
   SELECT oi_usd FROM oi_funding
   WHERE inst_id = 'BTC-USDT-SWAP' AND granularity = '1d'
     AND oi_usd IS NOT NULL
-    AND ts > ? - INTERVAL 90 DAY          -- 绑定 utcnow()；可扩到 180
+    AND ts >= current_timestamp - INTERVAL 90 DAY  -- 可扩到 180
 ),
-oi_now AS (   -- 最新实时值，跨所有粒度取最近一条
+oi_now AS (   -- 最新 1d 值，与历史样本同粒度
   SELECT oi_usd FROM oi_funding
-  WHERE inst_id = 'BTC-USDT-SWAP' AND oi_usd IS NOT NULL
+  WHERE inst_id = 'BTC-USDT-SWAP' AND granularity = '1d'
+    AND oi_usd IS NOT NULL
   ORDER BY ts DESC LIMIT 1
 ),
 fr_hist AS (  -- funding 分位：1h 层（30 天），forward-fill 后密集
@@ -54,10 +55,10 @@ fr_now AS (
 )
 SELECT
   (SELECT oi_usd FROM oi_now)                                        AS oi_now,
-  (SELECT COUNT(*) FROM oi_hist WHERE oi_usd <= (SELECT oi_usd FROM oi_now))
+  (SELECT COUNT(*) FROM oi_hist WHERE oi_usd < (SELECT oi_usd FROM oi_now))
     * 1.0 / NULLIF((SELECT COUNT(*) FROM oi_hist), 0)                AS oi_pctile,
   (SELECT funding_rate FROM fr_now)                                  AS funding_now,
-  (SELECT COUNT(*) FROM fr_hist WHERE funding_rate <= (SELECT funding_rate FROM fr_now))
+  (SELECT COUNT(*) FROM fr_hist WHERE funding_rate < (SELECT funding_rate FROM fr_now))
     * 1.0 / NULLIF((SELECT COUNT(*) FROM fr_hist), 0)                AS funding_pctile
 ;
 ```

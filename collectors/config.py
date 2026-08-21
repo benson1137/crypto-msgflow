@@ -8,14 +8,18 @@ except ImportError:
     import tomli as tomllib  # fallback for older Python
 
 from pydantic import Field
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class DatabaseConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     path: str = "research.db"
 
 
 class AlertsConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     telegram_token: str = ""
     telegram_chat_id: str = ""
     # Lark/Feishu via lark-cli (bot identity). Alerts go to this chat_id.
@@ -26,7 +30,9 @@ class AlertsConfig(BaseSettings):
 
 
 class FredConfig(BaseSettings):
-    api_key: str = ""
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="FRED_API_KEY")
     series: list[str] = Field(
         default_factory=lambda: [
             "WALCL", "WTREGEN", "RRPONTSYD", "DGS10", "T10YIE", "DFII10"
@@ -35,30 +41,42 @@ class FredConfig(BaseSettings):
 
 
 class OkxConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     instruments: list[str] = Field(default_factory=lambda: ["BTC-USDT-SWAP", "ETH-USDT-SWAP"])
 
 
 class TwitterConfig(BaseSettings):
-    api_key: str = ""
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="TWITTER_API_KEY")
     kols: list[str] = Field(default_factory=list)
 
 
 class RssSource(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     name: str
     url: str
 
 
 class RssConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     sources: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ProxyConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     http_proxy: str | None = None
     https_proxy: str | None = None
 
 
 class BlsConfig(BaseSettings):
-    api_key: str = ""  # optional: registration lifts 25→500 req/day
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="BLS_API_KEY")  # optional: registration lifts 25→500 req/day
     series: list[str] = Field(
         default_factory=lambda: [
             "CUUR0000SA0",      # CPI-U all items
@@ -71,14 +89,18 @@ class BlsConfig(BaseSettings):
 
 
 class BeaConfig(BaseSettings):
-    api_key: str = ""
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="BEA_API_KEY")
     # Watcher: which release tables to poll for freshly-published data.
     # Each entry: {dataset, table, freq, name}
     releases: list[dict[str, str]] = Field(default_factory=list)
 
 
 class BigdataConfig(BaseSettings):
-    api_key: str = ""
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="BIGDATA_API_KEY")
     # Crypto-adjacent equities whose earnings calls move BTC sentiment.
     # Each entry: {ticker, entity_id, name}. Resolve via
     # POST /v1/knowledge-graph/companies/listing (MIC:Ticker).
@@ -86,6 +108,8 @@ class BigdataConfig(BaseSettings):
 
 
 class PolymarketConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     # Gamma tag_ids to pull (crypto-relevant only, avoids sports/culture noise).
     # crypto=21, economy=100328, fomc=100478, fed=159, fed-rates=100196,
     # economic-policy=101800. Verified live 2026-07.
@@ -98,6 +122,8 @@ class PolymarketConfig(BaseSettings):
 
 
 class OfacConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     # 0xB10C nightly-parsed SDN crypto address lists (raw txt, 'lists' branch).
     # Saves parsing the 80MB sdn_advanced.xml ourselves.
     raw_base: str = (
@@ -113,12 +139,89 @@ class OfacConfig(BaseSettings):
 
 
 class GdeltConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
     # BigQuery access. Empty project → collector raises loudly (not silent skip).
     # Auth: set GOOGLE_APPLICATION_CREDENTIALS to a service-account JSON, or
     # bq_credentials_json to a path here.
     bq_project: str = ""             # billing/query project id
     bq_credentials_json: str = ""    # optional path to SA key
     lookback_minutes: int = 90       # pull last 90m each hourly run
+
+
+class AlphaVantageConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="ALPHA_VANTAGE_API_KEY")
+    # Track: gold (XAU/USD), major FX pairs
+    symbols: list[str] = Field(
+        default_factory=lambda: ["XAUUSD", "EURUSD", "JPYUSD"]
+    )
+
+
+class PolygonConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="POLYGON_API_KEY")
+    # Crypto-adjacent equities: Coinbase, MicroStrategy, Marathon, Riot
+    tickers: list[str] = Field(
+        default_factory=lambda: ["COIN", "MSTR", "MARA", "RIOT", "CLSK"]
+    )
+
+
+class TiingoConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="TIINGO_API_KEY")
+    # Top crypto assets for price validation
+    crypto_tickers: list[str] = Field(
+        default_factory=lambda: ["btcusd", "ethusd", "solusd", "bnbusd"]
+    )
+
+
+class NasdaqDataLinkConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="NASDAQ_DATA_LINK_API_KEY")
+    # Commodity futures: Gold (GC), Crude Oil (CL)
+    datasets: list[str] = Field(
+        default_factory=lambda: ["CHRIS/CME_GC1", "CHRIS/CME_CL1"]
+    )
+
+
+class FmpConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="FMP_API_KEY")
+    # Market-wide risk indicators (use ETFs as proxies for free API)
+    # SPY=S&P500, QQQ=Nasdaq, DIA=Dow, VXX=VIX
+    indices: list[str] = Field(
+        default_factory=lambda: ["SPY", "QQQ", "DIA", "VXX"]
+    )
+
+
+class EiaConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="EIA_API_KEY")
+    # Energy prices → mining cost
+    series: list[str] = Field(
+        default_factory=lambda: [
+            "PET.RWTC.D",      # WTI Crude Oil spot price
+            "NG.RNGWHHD.D",    # Henry Hub Natural Gas spot price
+            "ELEC.PRICE.US-ALL.D",  # US avg electricity price
+        ]
+    )
+
+
+class CftcConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = Field(default="", validation_alias="CFTC_API_KEY")
+    # COT report for gold (compare to BTC institutional demand)
+    commodities: list[str] = Field(
+        default_factory=lambda: ["GOLD", "SILVER"]
+    )
 
 
 class Config(BaseSettings):
@@ -135,22 +238,33 @@ class Config(BaseSettings):
     ofac: OfacConfig = Field(default_factory=OfacConfig)
     gdelt: GdeltConfig = Field(default_factory=GdeltConfig)
     proxy: ProxyConfig = Field(default_factory=ProxyConfig)
+    alpha_vantage: AlphaVantageConfig = Field(default_factory=AlphaVantageConfig)
+    polygon: PolygonConfig = Field(default_factory=PolygonConfig)
+    tiingo: TiingoConfig = Field(default_factory=TiingoConfig)
+    nasdaq_datalink: NasdaqDataLinkConfig = Field(default_factory=NasdaqDataLinkConfig)
+    fmp: FmpConfig = Field(default_factory=FmpConfig)
+    eia: EiaConfig = Field(default_factory=EiaConfig)
+    cftc: CftcConfig = Field(default_factory=CftcConfig)
 
 
 def load_config(config_path: Path | None = None) -> Config:
-    """Load config from TOML file."""
+    """Load config from TOML file and environment variables.
+
+    Environment variables take precedence over TOML values for API keys.
+    """
     if config_path is None:
         # Default: config/secrets.toml
         config_path = Path(__file__).parent.parent / "config" / "secrets.toml"
 
-    if not config_path.exists():
+    data = {}
+    if config_path.exists():
+        with open(config_path, "rb") as f:
+            data = tomllib.load(f)
+    else:
         print(f"⚠️  Config not found: {config_path}", file=sys.stderr)
-        print("Using example.toml as fallback (API keys will be missing)", file=sys.stderr)
-        config_path = Path(__file__).parent.parent / "config" / "example.toml"
+        print("Will use defaults + environment variables", file=sys.stderr)
 
-    with open(config_path, "rb") as f:
-        data = tomllib.load(f)
-
+    # Create Config with TOML data; Pydantic will also read env vars
     return Config(**data)
 
 

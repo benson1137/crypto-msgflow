@@ -6,7 +6,9 @@
 ## 功能
 
 - **宏观时序**：美联储资产负债表、TGA、逆回购、利率、通胀、HY 信用利差、CPI、PCE、失业率、非农
+- **传统市场**：FX 对（EURUSD/JPYUSD）、原油价格（WTI/Brent/天然气）、加密股票（COIN/MSTR/MARA/RIOT/CLSK）、COT 持仓报告（金银）
 - **拥挤度**：OKX 永续持仓量 + 资金费率 + 标记价
+- **加密价格**：多源价格验证（Tiingo）+ 历史 OHLCV（OKX）
 - **事件去重**：新闻/社交按标题 hash 归并，记录首见时间与传播广度
 - **前瞻日历**：加密相关股财报日程、FOMC 议息日程
 - **地缘信号**：Polymarket 预测市场隐含概率、OFAC 制裁地址黑名单、GDELT 宏观/地缘报道量+情绪
@@ -21,6 +23,11 @@
 | Treasury | `tga` | 日频 TGA 余额 | 无 |
 | BLS | `bls` | CPI / 核心CPI / 失业率 / 非农 / 时薪 | API key（可选，升配额） |
 | BEA | `bea` | PCE / 核心PCE | API key（免费，需激活） |
+| Alpha Vantage | `alpha_vantage` | FX 对（EURUSD/JPYUSD）+ 原油（WTI/Brent） | API key（免费，25 calls/day） |
+| Polygon | `polygon_equities` | 加密股票实时报价（COIN/MSTR/MARA/RIOT/CLSK） | API key（免费） |
+| Tiingo | `tiingo_crypto` | 多源加密价格验证（BTC/ETH/SOL/BNB） | API key（免费） |
+| EIA | `eia_energy` | 能源价格（WTI/天然气） | API key（免费） |
+| CFTC | `cftc_cot` | COT 持仓报告（金银） | 无（公开数据） |
 | OKX | `okx_oi` / `okx_oi_1h` / `okx_price` | BTC/ETH 永续 OI+funding（15m 实时 + 1h 骨架）、价格历史 | 无（公开行情） |
 | RSS | `rss` | coindesk / cointelegraph / theblock / FOMC | 无 |
 | X/Twitter | `x_kol` | KOL 推文 | twitterapi.io key |
@@ -34,7 +41,7 @@
 **告警**：采集器故障/stale 与上币公告经 lark-cli（bot 身份）推送到专用飞书群，
 与指挥通道隔离。cron `MAILTO` 邮件兜底。
 
-**未接入**：CME FedWatch（数据中心 IP 被封）、FMP 经济日历（付费专属，已废弃）。
+**未接入**：CME FedWatch（数据中心 IP 被封）、Nasdaq Data Link（Incapsula WAF 拦截）、FMP（旧版 API 已废弃）。
 
 ## 快速开始
 

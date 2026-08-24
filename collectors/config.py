@@ -7,8 +7,22 @@ try:
 except ImportError:
     import tomli as tomllib  # fallback for older Python
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def key_field(env_var: str):
+    """API-key field readable from TOML (`api_key`) *or* an env var.
+
+    `validation_alias` on its own replaces the field name, so a plain
+    `api_key = "..."` in secrets.toml stops matching and gets dropped by
+    `extra='ignore'` — the key looks configured but loads as "". Accept
+    both spellings so TOML and env var are equally valid, env winning.
+    """
+    return Field(
+        default="",
+        validation_alias=AliasChoices(env_var, "api_key"),
+    )
 
 
 class DatabaseConfig(BaseSettings):
@@ -32,10 +46,11 @@ class AlertsConfig(BaseSettings):
 class FredConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="FRED_API_KEY")
+    api_key: str = key_field("FRED_API_KEY")
     series: list[str] = Field(
         default_factory=lambda: [
-            "WALCL", "WTREGEN", "RRPONTSYD", "DGS10", "T10YIE", "DFII10"
+            "WALCL", "WTREGEN", "RRPONTSYD", "DGS10", "T10YIE", "DFII10",
+            "FEDFUNDS",
         ]
     )
 
@@ -49,7 +64,7 @@ class OkxConfig(BaseSettings):
 class TwitterConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="TWITTER_API_KEY")
+    api_key: str = key_field("TWITTER_API_KEY")
     kols: list[str] = Field(default_factory=list)
 
 
@@ -76,7 +91,7 @@ class ProxyConfig(BaseSettings):
 class BlsConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="BLS_API_KEY")  # optional: registration lifts 25→500 req/day
+    api_key: str = key_field("BLS_API_KEY")  # optional: registration lifts 25→500 req/day
     series: list[str] = Field(
         default_factory=lambda: [
             "CUUR0000SA0",      # CPI-U all items
@@ -91,7 +106,7 @@ class BlsConfig(BaseSettings):
 class BeaConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="BEA_API_KEY")
+    api_key: str = key_field("BEA_API_KEY")
     # Watcher: which release tables to poll for freshly-published data.
     # Each entry: {dataset, table, freq, name}
     releases: list[dict[str, str]] = Field(default_factory=list)
@@ -100,7 +115,7 @@ class BeaConfig(BaseSettings):
 class BigdataConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="BIGDATA_API_KEY")
+    api_key: str = key_field("BIGDATA_API_KEY")
     # Crypto-adjacent equities whose earnings calls move BTC sentiment.
     # Each entry: {ticker, entity_id, name}. Resolve via
     # POST /v1/knowledge-graph/companies/listing (MIC:Ticker).
@@ -152,17 +167,18 @@ class GdeltConfig(BaseSettings):
 class AlphaVantageConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="ALPHA_VANTAGE_API_KEY")
-    # Track: gold (XAU/USD), major FX pairs
+    api_key: str = key_field("ALPHA_VANTAGE_API_KEY")
+    # Major FX pairs. Gold (XAU) is premium-only on this API — the free tier
+    # rejects it as an invalid call, so gold is tracked via CFTC COT instead.
     symbols: list[str] = Field(
-        default_factory=lambda: ["XAUUSD", "EURUSD", "JPYUSD"]
+        default_factory=lambda: ["EURUSD", "JPYUSD"]
     )
 
 
 class PolygonConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="POLYGON_API_KEY")
+    api_key: str = key_field("POLYGON_API_KEY")
     # Crypto-adjacent equities: Coinbase, MicroStrategy, Marathon, Riot
     tickers: list[str] = Field(
         default_factory=lambda: ["COIN", "MSTR", "MARA", "RIOT", "CLSK"]
@@ -172,44 +188,33 @@ class PolygonConfig(BaseSettings):
 class TiingoConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="TIINGO_API_KEY")
+    api_key: str = key_field("TIINGO_API_KEY")
     # Top crypto assets for price validation
     crypto_tickers: list[str] = Field(
         default_factory=lambda: ["btcusd", "ethusd", "solusd", "bnbusd"]
     )
 
 
-class NasdaqDataLinkConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
-
-    api_key: str = Field(default="", validation_alias="NASDAQ_DATA_LINK_API_KEY")
-    # Commodity futures: Gold (GC), Crude Oil (CL)
-    datasets: list[str] = Field(
-        default_factory=lambda: ["CHRIS/CME_GC1", "CHRIS/CME_CL1"]
-    )
-
-
 class FmpConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="FMP_API_KEY")
-    # Market-wide risk indicators (use ETFs as proxies for free API)
-    # SPY=S&P500, QQQ=Nasdaq, DIA=Dow, VXX=VIX
-    indices: list[str] = Field(
-        default_factory=lambda: ["SPY", "QQQ", "DIA", "VXX"]
-    )
+    api_key: str = key_field("FMP_API_KEY")
+    # Only the legacy /api/v3/ paths retired 2025-08-31; /stable/ serves the
+    # free tier. Broad indices come from market_indicators (yfinance) — FMP
+    # covers GCUSD gold futures, which no other configured source provides.
+    symbols: list[str] = Field(default_factory=lambda: ["GCUSD"])
 
 
 class EiaConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="EIA_API_KEY")
+    api_key: str = key_field("EIA_API_KEY")
     # Energy prices → mining cost
     series: list[str] = Field(
         default_factory=lambda: [
             "PET.RWTC.D",      # WTI Crude Oil spot price
             "NG.RNGWHHD.D",    # Henry Hub Natural Gas spot price
-            "ELEC.PRICE.US-ALL.D",  # US avg electricity price
+            "ELEC.PRICE.US-ALL.M",  # US avg electricity price
         ]
     )
 
@@ -217,11 +222,23 @@ class EiaConfig(BaseSettings):
 class CftcConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='', extra='ignore')
 
-    api_key: str = Field(default="", validation_alias="CFTC_API_KEY")
+    api_key: str = key_field("CFTC_API_KEY")
     # COT report for gold (compare to BTC institutional demand)
     commodities: list[str] = Field(
         default_factory=lambda: ["GOLD", "SILVER"]
     )
+
+
+class TradingEconomicsConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = key_field("TRADING_ECONOMICS_API_KEY")
+
+
+class CoinMarketCalConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='', extra='ignore')
+
+    api_key: str = key_field("COINMARKETCAL_API_KEY")
 
 
 class Config(BaseSettings):
@@ -241,10 +258,11 @@ class Config(BaseSettings):
     alpha_vantage: AlphaVantageConfig = Field(default_factory=AlphaVantageConfig)
     polygon: PolygonConfig = Field(default_factory=PolygonConfig)
     tiingo: TiingoConfig = Field(default_factory=TiingoConfig)
-    nasdaq_datalink: NasdaqDataLinkConfig = Field(default_factory=NasdaqDataLinkConfig)
     fmp: FmpConfig = Field(default_factory=FmpConfig)
     eia: EiaConfig = Field(default_factory=EiaConfig)
     cftc: CftcConfig = Field(default_factory=CftcConfig)
+    trading_economics: TradingEconomicsConfig = Field(default_factory=TradingEconomicsConfig)
+    coinmarketcal: CoinMarketCalConfig = Field(default_factory=CoinMarketCalConfig)
 
 
 def load_config(config_path: Path | None = None) -> Config:

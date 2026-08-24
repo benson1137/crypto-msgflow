@@ -1,6 +1,6 @@
 """Alpha Vantage: FX pairs & Commodities — BTC correlation indicators."""
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,7 @@ class AlphaVantageCollector(BaseCollector):
 
     name = "alpha_vantage"
     schedule = "0 22 * * *"  # daily at 22:00 UTC (6 calls total)
-    max_staleness = timedelta(days=2)
+    max_staleness = timedelta(days=7)
 
     def __init__(self):
         super().__init__()
@@ -80,11 +80,23 @@ class AlphaVantageCollector(BaseCollector):
 
                     realtime = data.get("Realtime Currency Exchange Rate", {})
 
+                    # Never default a price to 0: a malformed or throttled
+                    # response would land a fake 0.0 quote that looks like real
+                    # data downstream. Missing rate => skip the symbol.
+                    rate = realtime.get("5. Exchange Rate")
+                    if rate is None:
+                        raise SchemaDrift(
+                            f"{symbol}: no exchange rate in response "
+                            f"(keys={sorted(data)})"
+                        )
+
                     rows.append({
                         "symbol": symbol,
-                        "price": float(realtime.get("5. Exchange Rate", 0)),
-                        "bid": float(realtime.get("8. Bid Price", 0)),
-                        "ask": float(realtime.get("9. Ask Price", 0)),
+                        "price": float(rate),
+                        # Bid/ask are genuinely absent on some pairs; 0.0 here
+                        # is a documented "not quoted" sentinel, not a price.
+                        "bid": float(realtime.get("8. Bid Price") or 0),
+                        "ask": float(realtime.get("9. Ask Price") or 0),
                         "ts": now,
                         "fetched_at": now,
                     })
@@ -108,15 +120,21 @@ class AlphaVantageCollector(BaseCollector):
 
                     latest = commodity_data[0]
 
-                    # Parse date from commodity data
-                    from datetime import datetime
                     date_str = latest.get("date", "")
                     commodity_ts = datetime.strptime(date_str, "%Y-%m-%d")
 
-                    # Commodity data uses different schema: value + date
+                    # Commodity data uses different schema: value + date.
+                    # Alpha Vantage writes "." for a missing print — float()
+                    # rejects it, so skip rather than store a bogus price.
+                    raw_value = latest.get("value")
+                    if raw_value in (None, "", "."):
+                        raise SchemaDrift(
+                            f"{commodity}: no value for {date_str!r}"
+                        )
+
                     rows.append({
                         "symbol": commodity,
-                        "price": float(latest.get("value", 0)),
+                        "price": float(raw_value),
                         "bid": 0.0,  # Not available for commodities
                         "ask": 0.0,
                         "ts": commodity_ts,  # Use data date, not fetch time
@@ -125,8 +143,6 @@ class AlphaVantageCollector(BaseCollector):
 
                 except Exception as e:
                     print(f"⚠️  {commodity} fetch failed: {type(e).__name__}: {e}", file=sys.stderr)
-                    import traceback
-                    traceback.print_exc(file=sys.stderr)
                     continue
 
         return rows

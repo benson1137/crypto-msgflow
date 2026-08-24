@@ -1,6 +1,6 @@
 """CFTC: Commitment of Traders (COT) report — gold/silver institutional positioning."""
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,18 @@ from collectors.rate_limit import get_limiter
 from collectors.timeutil import utcnow
 
 API_BASE = "https://publicreporting.cftc.gov/resource"
+
+
+def _int(row: dict[str, Any], key: str) -> int:
+    """Socrata omits absent numeric fields and returns others as strings.
+
+    `.get(key, 0)` alone yields None for a present-but-null field, which
+    int() rejects — so coerce explicitly and treat null/blank as 0.
+    """
+    val = row.get(key)
+    if val is None or val == "":
+        return 0
+    return int(float(val))
 
 
 class CftcCotCollector(BaseCollector):
@@ -36,10 +48,17 @@ class CftcCotCollector(BaseCollector):
     schedule = "0 12 * * 6"  # Saturdays at 12:00 UTC (COT released Friday 3:30pm ET)
     max_staleness = timedelta(days=8)
 
-    # CFTC commodity codes (Disaggregated Futures Only)
+    # Socrata dataset id for the Disaggregated Futures-Only report.
+    # The old "f_year" alias 404s — Socrata only serves the 4x4 id.
+    RESOURCE = "72hh-3qpy"
+
+    # CFTC *contract market* codes. Note: cftc_commodity_code is the coarse
+    # group ("088" = precious metals, shared by micro/Coinbase contracts), so
+    # filtering on it returns the wrong contract or nothing. The specific
+    # COMEX contract lives in cftc_contract_market_code.
     COMMODITY_CODES = {
-        "GOLD": "088691",    # Gold futures (CME)
-        "SILVER": "084691",  # Silver futures (CME)
+        "GOLD": "088691",    # GOLD - COMMODITY EXCHANGE INC.
+        "SILVER": "084691",  # SILVER - COMMODITY EXCHANGE INC.
     }
 
     def __init__(self):
@@ -47,6 +66,21 @@ class CftcCotCollector(BaseCollector):
         # CFTC API is open, but we respect the limit
         self.limiter = get_limiter("cftc", rate_per_min=10)
         self.commodities = self.config.cftc.commodities
+
+    @staticmethod
+    def _parse_report_date(row: dict[str, Any]) -> datetime:
+        """Socrata serves floating timestamps ('2026-08-18T00:00:00.000').
+
+        Returned UTC-naive per §2.2 — an aware value here breaks the
+        staleness comparison against utcnow() in BaseCollector.run().
+        """
+        raw = (row.get("report_date_as_yyyy_mm_dd") or "").strip()
+        if not raw:
+            raise SchemaDrift("CFTC row missing report_date_as_yyyy_mm_dd")
+        try:
+            return datetime.fromisoformat(raw).replace(tzinfo=None)
+        except ValueError as e:
+            raise SchemaDrift(f"CFTC unparseable report date {raw!r}") from e
 
     def _get(self, client: httpx.Client, resource: str, params: dict) -> list:
         """Rate-limited API call to CFTC Socrata API."""
@@ -79,13 +113,11 @@ class CftcCotCollector(BaseCollector):
                 code = self.COMMODITY_CODES[commodity]
 
                 try:
-                    # Get Disaggregated Futures and Options Combined report
-                    # Resource: f_year (Disaggregated Futures Only)
                     data = self._get(
                         client,
-                        "f_year",
+                        self.RESOURCE,
                         {
-                            "cftc_commodity_code": code,
+                            "cftc_contract_market_code": code,
                             "$order": "report_date_as_yyyy_mm_dd DESC",
                             "$limit": 1,
                         }
@@ -96,25 +128,22 @@ class CftcCotCollector(BaseCollector):
                         continue
 
                     latest = data[0]
-
-                    # Parse report date
-                    report_date_str = latest.get("report_date_as_yyyy_mm_dd", "")
-                    ts = datetime.strptime(report_date_str, "%Y-%m-%d").replace(tzinfo=UTC)
+                    ts = self._parse_report_date(latest)
 
                     rows.append({
                         "commodity": commodity,
                         "ts": ts,
-                        # Non-commercial (speculators)
-                        "noncomm_long": int(latest.get("m_money_positions_long_all", 0)),
-                        "noncomm_short": int(latest.get("m_money_positions_short_all", 0)),
-                        # Commercial (hedgers)
-                        "comm_long": int(latest.get("prod_merc_positions_long_all", 0)),
-                        "comm_short": int(latest.get("prod_merc_positions_short_all", 0)),
+                        # Managed money (funds/CTAs) — the speculative leg
+                        "noncomm_long": _int(latest, "m_money_positions_long_all"),
+                        "noncomm_short": _int(latest, "m_money_positions_short_all"),
+                        # Producer/merchant hedgers. Disaggregated report drops
+                        # the _all suffix here, unlike every other position field.
+                        "comm_long": _int(latest, "prod_merc_positions_long"),
+                        "comm_short": _int(latest, "prod_merc_positions_short"),
                         # Non-reportable (small traders)
-                        "nonrep_long": int(latest.get("nonrept_positions_long_all", 0)),
-                        "nonrep_short": int(latest.get("nonrept_positions_short_all", 0)),
-                        # Open interest
-                        "open_interest": int(latest.get("open_interest_all", 0)),
+                        "nonrep_long": _int(latest, "nonrept_positions_long_all"),
+                        "nonrep_short": _int(latest, "nonrept_positions_short_all"),
+                        "open_interest": _int(latest, "open_interest_all"),
                         "fetched_at": now,
                     })
 

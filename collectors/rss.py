@@ -37,16 +37,23 @@ class RssCollector(BaseCollector):
         """Parse all configured RSS feeds."""
         rows = []
 
+        failures: list[str] = []
+
         for source in self.sources:
             name = source["name"]
             url = source["url"]
 
             feed = feedparser.parse(url)
 
-            # feedparser sets bozo=1 on malformed feeds, but often still parses
+            # feedparser sets bozo=1 on malformed feeds, but often still parses.
+            # A single flaky publisher (theblock ships invalid XML now and then)
+            # must not discard the other feeds' rows — collect and carry on, and
+            # only escalate below if *every* source is down.
             if feed.bozo and not feed.entries:
-                # Truly broken feed — this is a signal, not silent failure
-                raise SchemaDrift(f"RSS feed '{name}' unparseable: {feed.get('bozo_exception')}")
+                failures.append(f"{name}: {feed.get('bozo_exception')}")
+                print(f"⚠️  RSS feed '{name}' unparseable: "
+                      f"{feed.get('bozo_exception')}", file=sys.stderr)
+                continue
 
             # Per-source category override (e.g. FOMC feed → 'macro').
             # Defaults to 'news' for ordinary crypto press feeds.
@@ -71,6 +78,11 @@ class RssCollector(BaseCollector):
                     "ts": ts,
                     "category": category,
                 })
+
+        # Every source unparseable => genuine outage (or our parsing broke),
+        # so surface it. A partial failure is normal feed flakiness.
+        if failures and not rows:
+            raise SchemaDrift(f"all RSS feeds unparseable: {'; '.join(failures)}")
 
         return rows
 

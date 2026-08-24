@@ -37,11 +37,20 @@
 | OFAC | `ofac_addresses` | SDN 制裁加密地址黑名单 | 无（0xB10C GitHub） |
 | GDELT | `gdelt` | 宏观/地缘报道量+情绪（BigQuery） | GCP 项目 + service account |
 | 上币公告 | `listing_alert`(watcher) | OKX/Binance 新上币 → Lark | 无 |
+| 市场指标 | `market_indicators` | S&P/Nasdaq/Dow/VIX（Yahoo Finance） | 无（免费） |
 
 **告警**：采集器故障/stale 与上币公告经 lark-cli（bot 身份）推送到专用飞书群，
 与指挥通道隔离。cron `MAILTO` 邮件兜底。
 
-**未接入**：CME FedWatch（数据中心 IP 被封）、Nasdaq Data Link（Incapsula WAF 拦截）、FMP（旧版 API 已废弃）。
+**部分接入但受限**：
+- **Nasdaq Data Link**（`nasdaq_datalink`）：Gold/Oil futures - 需代理绕过 WAF，数据中心 IP 必被拦截
+- **Alpha Vantage**（`alpha_vantage`）：FX/商品 - 免费额度极低（25 calls/day），需谨慎调度
+- **Polygon**（`polygon_equities`）：股票行情 - 免费层有延迟，需注册
+- **Tiingo**（`tiingo_crypto`）：加密价格 - 免费层 500 req/hr，足够用
+- **EIA**（`eia_energy`）：能源价格 - 免费但需注册
+- **CFTC**（`cftc_cot`）：COT 持仓 - 公开数据但 API 不稳定
+
+**未接入**：CME FedWatch（数据中心 IP 被封，无可用代理绕过方案）。
 
 ## 快速开始
 
@@ -81,6 +90,14 @@ python3 -m collectors.fomc      # FOMC 议息日程
 python3 -m collectors.polymarket      # Polymarket 预测市场隐含概率
 python3 -m collectors.ofac_addresses  # OFAC 制裁地址黑名单
 python3 -m collectors.gdelt           # GDELT 地缘/宏观报道量+情绪
+python3 -m collectors.market_indicators  # 市场风险指标（S&P/Nasdaq/VIX）
+python3 -m collectors.fmp_commodities  # FMP 商品报价
+python3 -m collectors.alpha_vantage   # FX pairs
+python3 -m collectors.polygon_equities # 加密股票
+python3 -m collectors.tiingo_crypto   # 多源加密价格
+python3 -m collectors.eia_energy      # 能源价格
+python3 -m collectors.cftc_cot        # COT 持仓报告
+python3 -m collectors.regulatory_events # SEC 监管新闻 + Token unlocks
 ```
 
 ### 新闻全文（按需 fetch，7 天 LRU）

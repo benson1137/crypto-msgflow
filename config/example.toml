@@ -98,3 +98,40 @@ lookback_minutes = 90
 # Optional: HTTP_PROXY / HTTPS_PROXY for datacenter IP bypass
 # http_proxy = "http://127.0.0.1:7890"
 # https_proxy = "http://127.0.0.1:7890"
+
+[fmp]
+# Financial Modeling Prep: commodity quotes
+# Free tier: 250 calls/day. Register at: https://site.financialmodelingprep.com/register
+# Used by: fmp_commodities (gold futures)
+api_key = ""
+symbols = ["GCUSD"]
+
+[alpha_vantage]
+# Alpha Vantage: FX pairs
+# Free tier: 25 calls/day (very limited). Register at: https://www.alphavantage.co/support/#api-key
+api_key = ""
+symbols = ["EURUSD", "JPYUSD"]
+
+[polygon]
+# Polygon.io: Crypto-adjacent equities real-time quotes
+# Free tier available. Register at: https://polygon.io/dashboard/signup
+api_key = ""
+tickers = ["COIN", "MSTR", "MARA", "RIOT", "CLSK"]
+
+[tiingo]
+# Tiingo: Multi-source crypto price validation
+# Free tier: 500 requests/hour. Register at: https://www.tiingo.com/account/api/token
+api_key = ""
+crypto_tickers = ["btcusd", "ethusd", "solusd", "bnbusd"]
+
+[eia]
+# EIA: Energy prices (WTI/natural gas → mining cost proxy)
+# Free. Register at: https://www.eia.gov/opendata/register.php
+api_key = ""
+series = ["PET.RWTC.D", "NG.RNGWHHD.D", "ELEC.PRICE.US-ALL.D"]
+
+[cftc]
+# CFTC: COT reports for gold/silver (compare to BTC institutional demand)
+# Public data, no auth. API can be flaky.
+api_key = ""
+commodities = ["GOLD", "SILVER"]

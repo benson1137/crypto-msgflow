@@ -1,6 +1,6 @@
 """EIA: Energy prices (oil, gas, electricity) → mining cost."""
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +32,10 @@ class EiaEnergyCollector(BaseCollector):
 
     name = "eia_energy"
     schedule = "0 10 * * *"  # daily at 10:00 UTC (after US data release)
-    max_staleness = timedelta(days=2)
+    # EIA spot prices publish 2-4 business days behind, so a weekend run
+    # legitimately sees Tuesday data on Saturday (4 days). 2 days guaranteed
+    # false alarms; 7 absorbs the lag plus US market holidays.
+    max_staleness = timedelta(days=7)
 
     def __init__(self):
         super().__init__()
@@ -58,6 +61,39 @@ class EiaEnergyCollector(BaseCollector):
 
         return data
 
+    @staticmethod
+    def _parse_period(period: str) -> datetime:
+        """EIA period granularity follows the series: daily, monthly, annual.
+
+        Stored UTC-naive per §2.2 — monthly/annual pin to the 1st.
+        """
+        period = (period or "").strip()
+        for fmt in ("%Y%m%d", "%Y-%m-%d", "%Y-%m", "%Y"):
+            try:
+                return datetime.strptime(period, fmt)
+            except ValueError:
+                continue
+        raise SchemaDrift(f"EIA unparseable period {period!r}")
+
+    @staticmethod
+    def _extract_value(row: dict[str, Any], response: dict[str, Any]) -> tuple[float, str]:
+        """Locate the numeric column; EIA names it per dataset.
+
+        Petroleum/gas use `value` + response-level `units`; retail electricity
+        uses `price` + a row-level `price-units`. The old code read `value`
+        unconditionally and would have stored 0.0 for electricity.
+        """
+        for key in ("value", "price"):
+            if row.get(key) is not None:
+                units = (
+                    row.get(f"{key}-units")
+                    or row.get("units")
+                    or response.get("units")
+                    or ""
+                )
+                return float(row[key]), units
+        raise SchemaDrift(f"EIA row has no value/price column: {sorted(row)}")
+
     def fetch(self) -> list[dict[str, Any]]:
         """Fetch latest energy prices."""
         rows = []
@@ -66,11 +102,18 @@ class EiaEnergyCollector(BaseCollector):
         with httpx.Client() as client:
             for series_id in self.series:
                 try:
-                    # EIA v2 API structure: /seriesid/{series_id}/data
+                    # Don't pin frequency/data columns: the /seriesid route
+                    # derives both from the series id itself. Forcing
+                    # frequency=daily silently returns 0 rows for any
+                    # non-daily series (e.g. monthly electricity prices).
                     data = self._get(
                         client,
                         f"/seriesid/{series_id}",
-                        {"frequency": "daily", "data[0]": "value", "sort[0][column]": "period", "sort[0][direction]": "desc", "length": 1}
+                        {
+                            "sort[0][column]": "period",
+                            "sort[0][direction]": "desc",
+                            "length": 1,
+                        },
                     )
 
                     response = data.get("response", {})
@@ -82,20 +125,14 @@ class EiaEnergyCollector(BaseCollector):
 
                     # Take the most recent data point
                     latest = series_data[0]
-
-                    # Parse period (YYYYMMDD format, store as UTC-naive per §2.2)
-                    period = latest.get("period", "")
-                    try:
-                        ts = datetime.strptime(period, "%Y%m%d")
-                    except ValueError:
-                        # Try YYYY-MM-DD format
-                        ts = datetime.strptime(period, "%Y-%m-%d")
+                    ts = self._parse_period(latest.get("period", ""))
+                    value, units = self._extract_value(latest, response)
 
                     rows.append({
                         "series_id": series_id,
                         "ts": ts,
-                        "value": float(latest.get("value", 0)),
-                        "units": response.get("units", ""),
+                        "value": value,
+                        "units": units,
                         "fetched_at": now,
                     })
 

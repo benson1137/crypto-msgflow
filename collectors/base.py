@@ -1,6 +1,8 @@
 """Base collector class - foundation for all data sources."""
 import sys
+import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -66,6 +68,38 @@ class BaseCollector(ABC):
             kwargs["trust_env"] = False
         return httpx.Client(**kwargs)
 
+    @staticmethod
+    def request_with_retry(
+        request: Callable[[], "httpx.Response"],
+        *,
+        attempts: int = 3,
+        initial_backoff: float = 0.5,
+    ) -> "httpx.Response":
+        """Retry transient transport and gateway failures for an idempotent request."""
+        import httpx
+
+        if attempts < 1:
+            raise ValueError("attempts must be at least 1")
+
+        retryable_statuses = {502, 503, 504}
+        for attempt in range(attempts):
+            try:
+                response = request()
+            except (httpx.TimeoutException, httpx.TransportError):
+                if attempt + 1 == attempts:
+                    raise
+            else:
+                if response.status_code not in retryable_statuses:
+                    return response
+                if attempt + 1 == attempts:
+                    # Return the final response so the caller preserves its
+                    # normal raise_for_status/error classification.
+                    return response
+
+            time.sleep(initial_backoff * (2**attempt))
+
+        raise AssertionError("request retry loop exited unexpectedly")
+
     @abstractmethod
     def fetch(self) -> list[dict[str, Any]]:
         """Fetch data from source. Returns list of dicts."""
@@ -86,9 +120,34 @@ class BaseCollector(ABC):
         """Write rows to database. Returns number of rows written."""
         pass
 
+    # A run killed outside Python (SIGKILL, flock timeout, reboot) never
+    # reaches either the success UPDATE or the except branch, so its row stays
+    # 'running' forever and test_no_stuck_running fails on every later run.
+    # Reap them at startup instead of requiring manual DB surgery.
+    STUCK_RUN_AFTER = timedelta(hours=1)
+
+    def _reap_stuck_runs(self, conn) -> None:
+        """Close out rows left 'running' by a process that died mid-run.
+
+        Scoped to all collectors, not just this one: a collector that was
+        removed (or that dies every time) would otherwise leave a row nobody
+        ever cleans up. No collector legitimately runs for an hour — cron
+        wraps every job in `flock -w 240`.
+        """
+        conn.execute(
+            """
+            UPDATE collector_runs
+            SET finished_at = ?, status = 'error', error_type = 'interrupted',
+                error_msg = 'process died before writing a terminal status'
+            WHERE status = 'running' AND started_at < ?
+            """,
+            [utcnow(), utcnow() - self.STUCK_RUN_AFTER],
+        )
+
     def run(self):
         """Main entry point. Logs to collector_runs."""
         conn = duckdb.connect(str(self.db_path))
+        self._reap_stuck_runs(conn)
         started_at = utcnow()
 
         # Start run. PK is (collector, started_at); a same-microsecond rerun

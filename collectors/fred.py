@@ -55,7 +55,10 @@ class FredCollector(BaseCollector):
             }
 
             with self.make_client() as client:
-                resp = client.get(self.base_url, params=params)
+                resp = self.request_with_retry(
+                    lambda: client.get(self.base_url, params=params),
+                    attempts=3,
+                )
                 resp.raise_for_status()
                 data = resp.json()
 

@@ -50,7 +50,10 @@ class OkxOiCollector(BaseCollector):
 
     def _get(self, client: httpx.Client, path: str, params: dict) -> dict:
         self.limiter.wait()
-        resp = client.get(f"{OKX_BASE}{path}", params=params)
+        resp = self.request_with_retry(
+            lambda: client.get(f"{OKX_BASE}{path}", params=params),
+            attempts=4,
+        )
         if resp.status_code == 429:
             from collectors.rate_limit import RateLimited
             raise RateLimited(int(resp.headers.get("Retry-After", 60)))
@@ -197,7 +200,10 @@ class OkxOiHistoryCollector(BaseCollector):
 
     def _get(self, client, path, params):
         self.limiter.wait()
-        resp = client.get(f"{OKX_BASE}{path}", params=params)
+        resp = self.request_with_retry(
+            lambda: client.get(f"{OKX_BASE}{path}", params=params),
+            attempts=4,
+        )
         if resp.status_code == 429:
             from collectors.rate_limit import RateLimited
             raise RateLimited(int(resp.headers.get("Retry-After", 60)))

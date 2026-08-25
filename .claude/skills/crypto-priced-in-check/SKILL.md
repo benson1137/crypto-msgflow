@@ -1,15 +1,15 @@
 ---
-name: priced-in-check
+name: crypto-priced-in-check
 description: 把 OI/funding 分位 + breadth 翻译成"已 price in 的程度"。只算拥挤度，不说该不该做。
 ---
 
-# priced-in-check
+# crypto-priced-in-check
 
 回答一个问题：**这个消息/行情，市场是不是已经反应过了？**
 
 边界：**只算"拥挤度/已消化程度"，绝不说"该不该做多/做空"**。输出是"拥挤度画像"，交易决策是人的事。
 
-依赖 [[research-db]]。
+依赖 [[crypto-research-db]]。
 
 ## 三个输入维度
 
@@ -96,11 +96,11 @@ WHERE event_type='FOMC' AND event_date > (now() AT TIME ZONE 'UTC')::DATE
 ORDER BY event_date LIMIT 1;
 ```
 
-净流动性趋势见 [[research-db]] 的单位换算（WALCL/WTREGEN 百万、RRP 十亿，差 1000 倍）。
+净流动性趋势见 [[crypto-research-db]] 的单位换算（WALCL/WTREGEN 百万、RRP 十亿，差 1000 倍）。
 
 ## 输出格式
 
-输出**拥挤度画像**：`oi_pctile`、`funding_pctile`、`breadth`、一句话定性（"高度拥挤/未扩散/分歧"）。这三个数值正是 `verdicts` 表要快照的字段——交给 [[verdict-write]] 落库。
+输出**拥挤度画像**：`oi_pctile`、`funding_pctile`、`breadth`、一句话定性（"高度拥挤/未扩散/分歧"）。这三个数值正是 `verdicts` 表要快照的字段——交给 [[crypto-verdict-write]] 落库。
 
 **不输出**："该做多/做空"、"利好/利空定价"。
 

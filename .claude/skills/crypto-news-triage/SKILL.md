@@ -1,13 +1,13 @@
 ---
-name: news-triage
+name: crypto-news-triage
 description: 对 events/sightings 里的新闻做分类、抽币种、可交易性打分，输出候选列表。只输出候选，不下判断。
 ---
 
-# news-triage
+# crypto-news-triage
 
 把原始新闻流筛成"值得看的候选"。**边界：只排序、只打分、只输出候选，绝不下"该不该做"的判断**——那是人（或 verdict-write）的事。
 
-依赖 [[research-db]]：所有取数口径以它为准。
+依赖 [[crypto-research-db]]：所有取数口径以它为准。
 
 ## 职责链
 
@@ -70,7 +70,7 @@ ORDER BY breadth DESC, e.first_seen_ts DESC;
 ```
 
 **打分原则**：
-- **breadth 高 = 已在扩散**。但注意——breadth 高既可能是"重要"，也可能是"已经 priced in"。把它交给 [[priced-in-check]] 判断，本 skill 只报 breadth 数值。
+- **breadth 高 = 已在扩散**。但注意——breadth 高既可能是"重要"，也可能是"已经 priced in"。把它交给 [[crypto-priced-in-check]] 判断，本 skill 只报 breadth 数值。
 - **breadth=1 + 新 = 可能是独家/早期**，也可能是噪音。不替用户决定。
 - **有明确 coins = 更可交易**（能对应到标的）。
 

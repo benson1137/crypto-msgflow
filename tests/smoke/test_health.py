@@ -170,8 +170,8 @@ def test_okx_oi_realtime(conn):
 
 @pytest.mark.skipif(not DB_PATH.exists(), reason="DB not initialized")
 def test_okx_oi_1h(conn):
-    """OKX 1h backbone — the recoverable series priced-in analysis reads.
-    30-day window; fresh within ~14h (twice-daily) and funding populated."""
+    """OKX 1h backbone — AGG rows from cron + single-contract rows from backfill.
+    Fresh within ~14h (twice-daily cron) and funding populated."""
     df = conn.execute(
         "SELECT * FROM oi_funding WHERE granularity='1h'"
     ).fetchdf()
@@ -184,12 +184,21 @@ def test_okx_oi_1h(conn):
         "OKX 1h backbone stale (>14h — twice-daily collector down)"
     # funding must be forward-filled, not all-null
     assert df["funding_rate"].notna().any(), "1h funding_rate all null — join broke"
+    # All inst_ids must be in the known set. AGG rows come from the cron collector
+    # (rubik endpoint, see okx_oi.py SCOPE WARNING); single-contract rows from
+    # backfill_oi_funding.py. Guard: cron must not mislabel AGG data under a
+    # single-contract id, AND the backfill must not introduce unknown instruments.
+    _valid_1h = {"BTC-AGG-SWAP", "ETH-AGG-SWAP", "BTC-USDT-SWAP", "ETH-USDT-SWAP"}
+    unexpected = set(df["inst_id"]) - _valid_1h
+    assert not unexpected, f"unexpected inst_ids in 1h layer: {sorted(unexpected)}"
+    assert df["inst_id"].str.endswith("-AGG-SWAP").any(), \
+        "no AGG rows in 1h layer — cron collector (okx_oi.py) may be mislabeling"
 
 
 @pytest.mark.skipif(not DB_PATH.exists(), reason="DB not initialized")
 def test_okx_oi_1d(conn):
-    """OKX 1d backbone — the long (~180d) sample base for 90-day OI
-    percentiles (priced-in-check). 1h only reaches 30d, too short for 90d."""
+    """OKX 1d backbone — AGG rows (cron, ~218d) + single-contract rows (backfill, ~968d).
+    Long sample base for 90-day OI percentiles in priced-in-check."""
     df = conn.execute(
         "SELECT * FROM oi_funding WHERE granularity='1d'"
     ).fetchdf()
@@ -198,8 +207,15 @@ def test_okx_oi_1d(conn):
         pytest.skip("No 1d OI data yet")
 
     assert {"inst_id", "ts", "oi_usd"}.issubset(df.columns), "schema drift"
+    # All inst_ids must be in the known set; AGG rows must still exist (cron guard).
+    _valid_1d = {"BTC-AGG-SWAP", "ETH-AGG-SWAP", "BTC-USDT-SWAP", "ETH-USDT-SWAP"}
+    unexpected = set(df["inst_id"]) - _valid_1d
+    assert not unexpected, f"unexpected inst_ids in 1d layer: {sorted(unexpected)}"
+    assert df["inst_id"].str.endswith("-AGG-SWAP").any(), \
+        "no AGG rows in 1d layer — cron collector (okx_oi.py) may be mislabeling"
     # The whole point: need >=90 daily points per instrument for a 90d window.
-    per_inst = df.groupby("inst_id").size().min()
+    # Use single-contract series (longest history) to verify.
+    per_inst = df[df["inst_id"].isin({"BTC-USDT-SWAP", "ETH-USDT-SWAP"})].groupby("inst_id").size().min()
     assert per_inst >= 90, \
         f"1d backbone only {per_inst} pts/inst — 90d percentile needs >=90"
     assert df["ts"].max() > (utcnow() - timedelta(days=2)), \

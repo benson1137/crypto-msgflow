@@ -39,7 +39,7 @@ df = conn.execute("SELECT ...").fetchdf()
 | 表 | 内容 | 主键 | 粒度 |
 |---|---|---|---|
 | `macro_series` | 宏观时序（FRED/BLS/BEA/Treasury） | (series_id, obs_date, source) | 日/周/月 |
-| `oi_funding` | OKX 持仓量 + 资金费率 | (inst_id, ts, granularity) | 1m / 1h |
+| `oi_funding` | OKX 持仓量 + 资金费率 | (inst_id, ts, granularity) | rt15 / 1m（单合约）· 1h / 1d（`*-AGG-SWAP` 聚合口径） |
 | `events` | 归并后的事件（去重后唯一） | event_id (=content_hash) | — |
 | `sightings` | 每个源看到某事件的记录 | (event_id, source, seen_ts) | — |
 | `corp_events` | 加密股前瞻财报日历（BigData） | (entity_id, category, event_datetime) | 前瞻 |

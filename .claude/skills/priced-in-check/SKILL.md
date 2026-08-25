@@ -27,30 +27,36 @@ description: 把 OI/funding 分位 + breadth 翻译成"已 price in 的程度"�
 
 **关键：OI 和 funding 分位读不同的粒度层**，因为上游窗口不同：
 - **OI 分位 → `granularity='1d'`**（`okx_oi_1d` 骨架，~180 天）。这是唯一够 90 日窗口的层。1h 只有 30 天，太短。OI 缓变，日线快照是统计上合理的分位基线。
-- **funding 分位 → `granularity='1h'`**（`okx_oi_1h` 骨架，~30 天）。funding 历史端点只有 ~33 天，没有 1d 层。funding 有界（OKX ±0.375%），30 天窗够反映近期失衡。
+- **funding 分位 → `granularity='1h'`**（`okx_oi_1h` 骨架，~68 天）。funding 历史端点 93 天，没有 1d 层。funding 有界（OKX ±0.375%），窗口够反映近期失衡。
+
+**inst_id 口径（2026-08 修正）**：1d/1h 层的 OI 来自 rubik 端点，按 base ccy 聚合了该币所有合约，所以写在 **`BTC-AGG-SWAP`** 而不是 `BTC-USDT-SWAP`。rt15 / 1m 层才是单合约 OI。**不要跨层比绝对值**——聚合口径比 BTC-USDT-SWAP 单腿高 ~26%。同一批 AGG 行上的 `funding_rate` 是单合约口径（来自 funding-rate-history），可以直接用。
+
+**两个必须报出来的分位陷阱**：
+1. **funding 有效样本远小于行数**。1h 层的 funding 是 8h 结算值 forward-fill 出来的，1622 行 ≈ **204 个独立结算点**。报 n 要报 204。
+2. **funding 分布有点质量 + 截尾**。0.01%/8h 是 OKX 中性基准，样本里常同时是最大值且占十几个百分点的质量。此时"分位 88%"是假象，真实结论是"68 天没超过中性基准"。碰到 `funding_now >= 样本 max` 就别报分位，直接报绝对值和基准的关系。
 
 ```sql
 -- OI 分位：1d 样本（90 天基底），当前值用最新 1d 数据点（同粒度对比）
 WITH oi_hist AS (
   SELECT oi_usd FROM oi_funding
-  WHERE inst_id = 'BTC-USDT-SWAP' AND granularity = '1d'
+  WHERE inst_id = 'BTC-AGG-SWAP' AND granularity = '1d'
     AND oi_usd IS NOT NULL
     AND ts >= current_timestamp - INTERVAL 90 DAY  -- 可扩到 180
 ),
 oi_now AS (   -- 最新 1d 值，与历史样本同粒度
   SELECT oi_usd FROM oi_funding
-  WHERE inst_id = 'BTC-USDT-SWAP' AND granularity = '1d'
+  WHERE inst_id = 'BTC-AGG-SWAP' AND granularity = '1d'
     AND oi_usd IS NOT NULL
   ORDER BY ts DESC LIMIT 1
 ),
 fr_hist AS (  -- funding 分位：1h 层（30 天），forward-fill 后密集
   SELECT funding_rate FROM oi_funding
-  WHERE inst_id = 'BTC-USDT-SWAP' AND granularity = '1h'
+  WHERE inst_id = 'BTC-AGG-SWAP' AND granularity = '1h'
     AND funding_rate IS NOT NULL
 ),
 fr_now AS (
   SELECT funding_rate FROM oi_funding
-  WHERE inst_id = 'BTC-USDT-SWAP' AND granularity = '1h' AND funding_rate IS NOT NULL
+  WHERE inst_id = 'BTC-AGG-SWAP' AND granularity = '1h' AND funding_rate IS NOT NULL
   ORDER BY ts DESC LIMIT 1
 )
 SELECT

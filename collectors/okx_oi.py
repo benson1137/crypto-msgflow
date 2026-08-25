@@ -176,6 +176,14 @@ class OkxOiHistoryCollector(BaseCollector):
     run re-fetches the full window and upserts, filling any gap.
 
     granularity='1h'. This is what priced-in analysis should read.
+
+    SCOPE WARNING: the rubik OI endpoint is keyed by base ccy and returns
+    AGGREGATED OI across every contract of that currency (BTC-USDT-SWAP +
+    BTC-USD-SWAP + ...). Rows are therefore written under inst_id
+    '{BASE}-AGG-SWAP', NOT the single-contract inst_id. Do not compare these
+    values against the rt15 layer (true single-inst_id OI) — as of 2026-08
+    the aggregate runs ~26% above BTC-USDT-SWAP alone. funding_rate on these
+    rows IS single-inst_id (from funding-rate-history) and is fine to use.
     """
 
     name = "okx_oi_1h"
@@ -224,8 +232,15 @@ class OkxOiHistoryCollector(BaseCollector):
         with self.make_client() as client:
             for inst_id in self.instruments:
                 # OI history: rubik endpoint keyed by base ccy, 1H period.
+                # IMPORTANT: rubik returns AGGREGATED OI for all contracts of that
+                # base currency (e.g., BTC-USDT-SWAP + BTC-USD-SWAP + ...).
+                # We label this as {BASE}-AGG-SWAP to avoid confusion with single
+                # inst_id OI from the rt15 layer.
+                base_ccy = self._base_ccy(inst_id)
+                agg_inst_id = f"{base_ccy}-AGG-SWAP"
+
                 oi = self._get(client, self.OI_HIST,
-                               {"ccy": self._base_ccy(inst_id), "period": self.OKX_PERIOD})
+                               {"ccy": base_ccy, "period": self.OKX_PERIOD})
                 # rows: [ts, oiUsd(?), volUsd] — confirm order via known field
                 # rubik contracts oi-volume returns [ts, oi, vol] in USD.
                 oi_by_ts = {}
@@ -234,6 +249,7 @@ class OkxOiHistoryCollector(BaseCollector):
                     oi_by_ts[ts_ms] = float(r[1]) if r[1] else None
 
                 # Funding history (8h settlement) — sparse vs 1h OI; forward-fill.
+                # Funding IS inst_id-level, not aggregated.
                 fr = self._get(client, self.FUNDING_HIST,
                                {"instId": inst_id, "limit": "100"})
                 funding_points = sorted(
@@ -255,7 +271,7 @@ class OkxOiHistoryCollector(BaseCollector):
                 for ts_ms, oi_usd in oi_by_ts.items():
                     ts = datetime.fromtimestamp(ts_ms / 1000, UTC).replace(tzinfo=None)
                     rows.append({
-                        "inst_id": inst_id,
+                        "inst_id": agg_inst_id,  # aggregated OI gets its own label
                         "ts": ts,
                         "granularity": self.granularity,
                         "oi_ccy": None,       # rubik gives USD only

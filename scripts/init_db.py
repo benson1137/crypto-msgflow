@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS oi_funding (
   oi_ccy       DOUBLE,
   oi_usd       DOUBLE,
   funding_rate DOUBLE,
+  -- provenance for funding_rate. 'okx' = official funding-rate-history (8h
+  -- settlement, authoritative). 'coinalyze_4h' = third-party 4h-bucket open at
+  -- the 16:00 UTC settlement, backfilled where OKX no longer serves history
+  -- (its window is ~3 months). Calibrated on 85 overlapping days: median
+  -- absolute error 1.8e-07. NULL on rows written before this column existed.
+  funding_source VARCHAR,
   mark_price   DOUBLE,
   fetched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (inst_id, ts, granularity)

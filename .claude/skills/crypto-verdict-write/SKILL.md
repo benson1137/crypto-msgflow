@@ -9,8 +9,8 @@ description: 写 verdicts 表的规程——必填字段、post-hoc 自查、可
 
 依赖 [[crypto-research-db]]、[[crypto-news-triage]]、[[crypto-priced-in-check]]（判断的输入来自它们）。
 
-> **项目根**：`/home/ubuntu/.lark-channel-workspaces/claude/default/crypto-msgflow`
-> 下面的脚本路径都相对于它，先 `cd` 过去再跑。Python 用项目自带 venv：`.venv/bin/python3`。
+> **项目根**：本 skill 在 `<项目根>/.claude/skills/crypto-verdict-write/`，即自身往上 3 层。
+> 下面的脚本路径都相对于项目根，先 `cd` 过去再跑。Python 用项目自带 venv：`.venv/bin/python3`。
 > 写库要抢 DuckDB 锁，命令前加 `flock -x -w 300 /tmp/msgflow-collectors.lock`。
 
 ## 铁律：强制可证伪
@@ -28,7 +28,7 @@ description: 写 verdicts 表的规程——必填字段、post-hoc 自查、可
 ## 写入命令（真实 CLI）
 
 ```bash
-cd /home/ubuntu/.lark-channel-workspaces/claude/default/crypto-msgflow
+cd <项目根>          # 本仓库 crypto-msgflow 的检出位置
 flock -x -w 300 /tmp/msgflow-collectors.lock .venv/bin/python3 scripts/create_verdict.py "<claim>" \
   --label INFERRED --confidence MED \
   --event-id <event_id> \
@@ -68,7 +68,7 @@ flock -x -w 300 /tmp/msgflow-collectors.lock .venv/bin/python3 scripts/create_ve
 预测窗口到期后，回填真实收益：
 
 ```bash
-cd /home/ubuntu/.lark-channel-workspaces/claude/default/crypto-msgflow
+cd <项目根>          # 本仓库 crypto-msgflow 的检出位置
 flock -x -w 300 /tmp/msgflow-collectors.lock .venv/bin/python3 scripts/backfill_verdicts.py --apply
 ```
 

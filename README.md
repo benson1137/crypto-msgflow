@@ -175,6 +175,25 @@ python3 -m pytest tests/smoke/     # 每采集器三断言：存在性/契约/�
 - `design.md` — 代码架构、控制流、扩展点
 - `GEO_COLLECTORS.md` — 地缘三源实现摘要（Polymarket/OFAC/GDELT）
 
+### 分析 skills
+
+`.claude/skills/` 下四个 `crypto-*` skill 是分析层的规程（取数地图、新闻分级、
+priced-in 判定、verdict 写入规程）。加 `crypto-` 前缀是因为 skill 名进的是**扁平
+命名空间**，不带前缀会和传统市场的同名 skill 撞车。
+
+这些 skill 通常还有一份部署在个人工作目录（`~/.../.claude/skills/`）。两份**内容
+一致，但路径段故意不同**：repo 这份要发布，不能含任何机器绝对路径，且它就在项目内，
+可以从自身位置推项目根；工作目录那份在项目外，只能写死绝对路径。所以直接 `cp`
+任一方向都是错的，用同步脚本：
+
+```bash
+.venv/bin/python3 scripts/sync_skills.py --check   # 只校验（提交前跑）
+.venv/bin/python3 scripts/sync_skills.py           # 写工作目录那份
+```
+
+repo 是内容的唯一来源。脚本对每处路径改写都断言命中次数，措辞漂移时直接失败，
+不会悄悄同步出半翻译的文件。
+
 ## 代理说明
 
 数据中心 IP 部分源需 mihomo 代理，采集器按源分别配置（`use_env_proxy`）：

@@ -10,27 +10,31 @@ crypto-msgflow 的 DuckDB 单文件在 `crypto-msgflow/research.db`。所有采�
 
 ## 连接
 
-**项目根是绝对路径 `/home/ubuntu/.lark-channel-workspaces/claude/default/crypto-msgflow`。**
-本 skill 可能部署在工作目录的 `.claude/skills/` 下（**不在项目内**），所以不能靠 `Path(__file__)`
-往上推项目根，也不要写 `duckdb.connect("research.db")`——相对路径会连错库（或悄悄建一个空库）。
-用项目自带的 `connect_ro()`，它内部已解析绝对路径：
+本 skill 在项目内（`<项目根>/.claude/skills/crypto-research-db/SKILL.md`），所以项目根就是
+自身往上 3 层。**不要写 `duckdb.connect("research.db")`**——相对路径取决于 cwd，会连错库，
+或者悄悄建一个空库让你以为表都没了。用项目自带的 `connect_ro()`，它内部已解析绝对路径：
 
 ```python
 import sys
-MSGFLOW = "/home/ubuntu/.lark-channel-workspaces/claude/default/crypto-msgflow"
-sys.path.insert(0, MSGFLOW)
+from pathlib import Path
+
+# 从本文件位置推项目根：.claude/skills/<name>/SKILL.md → 上 3 层
+MSGFLOW = Path(__file__).resolve().parents[3]     # 脚本放在 skill 目录里时
+sys.path.insert(0, str(MSGFLOW))
 
 from collectors.dbpath import connect_ro
 conn = connect_ro()                       # 已内置 read_only=True + 绝对路径
 df = conn.execute("SELECT ...").fetchdf()
 ```
 
-跑脚本用项目 venv（`duckdb` 等依赖装在里面，系统 python 没有）：
+临时脚本一般不放在 skill 目录里，此时最省事的是先 `cd` 到项目根再跑，`sys.path` 用 `"."`：
 
 ```bash
-cd /home/ubuntu/.lark-channel-workspaces/claude/default/crypto-msgflow
+cd <项目根>            # 即本仓库 crypto-msgflow 的检出位置
 .venv/bin/python3 your_query.py
 ```
+
+跑脚本**必须用项目 venv**（`duckdb`、`httpx` 等依赖装在里面，系统 python 没有）。
 
 **并发**：cron 每 10–15 分钟就有采集器写库。只读查询一般不冲突，但批量/长查询前加锁更稳：
 `flock -x -w 300 /tmp/msgflow-collectors.lock .venv/bin/python3 ...`

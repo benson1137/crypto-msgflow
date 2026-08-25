@@ -29,9 +29,18 @@ class OkxPriceCollector(BaseCollector):
     max_staleness = timedelta(hours=14)
     use_env_proxy = True
 
-    # How far back to keep the price series. verdict windows are ≤7d, but a
-    # wider buffer lets us backfill verdicts logged during an outage.
+    # How far back each RUN reaches, not how deep the table goes. verdict
+    # windows are ≤7d; this buffer just self-heals a cron outage. Deep history
+    # is a one-time job (scripts/backfill_price_1h.py) precisely so the twice-
+    # daily run doesn't re-page 23k bars only to discard them as PK duplicates.
+    # The endpoint itself has no floor here: measured 2026-08-25, bar=1H walks
+    # past 50k bars / back to 2020-12 without terminating.
     LOOKBACK_DAYS = 45
+
+    # Parameterized so the 1D long-history collector (OkxPriceDailyCollector)
+    # can reuse fetch/validate/upsert by overriding only these three.
+    BAR = "1H"        # OKX bar param, also the price_candles.bar value
+    MAX_PAGES = 20    # 20×100 = 2000 bars (~83 days of 1H)
 
     def __init__(self):
         super().__init__()
@@ -45,9 +54,9 @@ class OkxPriceCollector(BaseCollector):
         with self.make_client() as client:
             for inst_id in self.instruments:
                 after = None
-                for _ in range(20):  # 20×100 = 2000 bars cap (~83 days of 1H)
+                for _ in range(self.MAX_PAGES):
                     self.limiter.wait()
-                    params = {"instId": inst_id, "bar": "1H", "limit": "100"}
+                    params = {"instId": inst_id, "bar": self.BAR, "limit": "100"}
                     if after:
                         params["after"] = after
                     resp = client.get(f"{OKX_BASE}{HISTORY_CANDLES}", params=params)
@@ -66,7 +75,7 @@ class OkxPriceCollector(BaseCollector):
                         rows.append({
                             "inst_id": inst_id,
                             "ts": datetime.fromtimestamp(ts_ms / 1000, UTC).replace(tzinfo=None),
-                            "bar": "1H",
+                            "bar": self.BAR,
                             "open": float(c[1]), "high": float(c[2]),
                             "low": float(c[3]), "close": float(c[4]),
                             "vol": float(c[5]) if c[5] else None,
@@ -110,6 +119,35 @@ class OkxPriceCollector(BaseCollector):
                 pass  # duplicate (inst_id, ts, bar)
         conn.close()
         return n
+
+
+class OkxPriceDailyCollector(OkxPriceCollector):
+    """
+    1D OHLCV → price_candles, bar='1D'. The LONG price history.
+
+    history-candles 1D reaches back to 2019-11-27 (~2460 bars verified as of
+    2026-08), which is what makes multi-cycle context possible: this collector's
+    1H sibling only *maintains* a 45-day rolling window (see LOOKBACK_DAYS
+    there), though the stored 1H layer reaches 2023-12-28 via
+    scripts/backfill_price_1h.py. Needed to detrend/normalize long-window OI
+    percentiles (OI grew ~4.3× since 2023, so a raw long percentile is a scale
+    artifact) and to compute realized returns for verdicts older than the 1H
+    buffer.
+
+    No PK collision with the 1H layer: price_candles PK is
+    (inst_id, ts, bar), so a 1D bar at 00:00 coexists with the 1H bar.
+
+    Runs once daily. Paginating the full history costs ~25 requests per
+    instrument; the limiter (300/min) absorbs it.
+    """
+
+    name = "okx_price_1d"
+    schedule = "50 0 * * *"  # once daily, after okx_oi_1d (:45)
+    max_staleness = timedelta(days=2)
+
+    BAR = "1D"
+    LOOKBACK_DAYS = 3000   # beyond listing date → paginate to the endpoint's floor
+    MAX_PAGES = 30         # 30×100 = 3000 bars, covers 2019-11-27 → now
 
 
 def main():

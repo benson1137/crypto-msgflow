@@ -96,16 +96,18 @@ cd <项目根>            # 即本仓库 crypto-msgflow 的检出位置
 
   | inst_id | 层 | OI 起点 | funding 起点 |
   |---|---|---|---|
-  | BTC-USDT-SWAP | 1d | 2023-12-31 (968d) | **2025-09-25 (334d)**，早于此为 NULL |
-  | ETH-USDT-SWAP | 1d | 2023-12-31 (968d) | **2025-09-25 (334d)**，早于此为 NULL |
+  | BTC-USDT-SWAP | 1d | 2023-12-31 (968d，**2026-08-25 后冻结**) | **2025-09-25 (334d)**，早于此为 NULL |
+  | ETH-USDT-SWAP | 1d | 2023-12-31 (968d，**2026-08-25 后冻结**) | **2025-09-25 (334d)**，早于此为 NULL |
   | BTC/ETH-AGG-SWAP | 1d | 2026-01-19 (218d) | 2026-01-19，**全覆盖** |
   | BTC/ETH-AGG-SWAP | 1h | 2026-06-18 (69d) | 全覆盖 |
-  | BTC-USDT-SWAP | 1h | 2026-06-26 (61d) | 全覆盖 |
-  | ETH-USDT-SWAP | 1h | 2026-06-26 (61d) | 全覆盖 |
+  | BTC-USDT-SWAP | 1h | 2026-06-26 (61d，**2026-08-25 后冻结**) | 全覆盖 |
+  | ETH-USDT-SWAP | 1h | 2026-06-26 (61d，**2026-08-25 后冻结**) | 全覆盖 |
   | BTC/ETH-USDT-SWAP | rt15 | 2026-07-18 (38d) | 全覆盖，有 ~13% 空洞 |
 
 - AGG 与单合约口径差异**因币种而异**：BTC AGG 溢价 ~28%，ETH AGG 溢价 ~11–15%（2026-08 实测）。
   不可用 BTC 数字套 ETH，更不能混用口径——见 [[msgflow-oi-agg-vs-single]]。
+- 1h/1d 的单合约 OI 是 2026-08-25 回填后留下的冻结历史，不是活跃骨架；当前 cron 只维护 `BTC/ETH-AGG-SWAP`。
+  算 OI 分位只能使用 AGG，不能把单合约 1h/1d 与 AGG 样本混在一起。
 - **funding 不受口径影响**：funding_rate 是合约级结算，AGG 和 USDT-SWAP 同 ts 的值几乎相同
   （ETH 实测平均绝对差 1.2e-07，可跨口径混用）。OI 绝对不行，funding 可以。
 - BTC/ETH USDT-SWAP 1d 层 2025-09-25 之前的 634 天 funding 无任何源可达，**跨这条边界不要算 funding 分位**。

@@ -170,8 +170,8 @@ def test_okx_oi_realtime(conn):
 
 @pytest.mark.skipif(not DB_PATH.exists(), reason="DB not initialized")
 def test_okx_oi_1h(conn):
-    """OKX 1h backbone — AGG rows from cron + single-contract rows from backfill.
-    Fresh within ~14h (twice-daily cron) and funding populated."""
+    """OKX 1h backbone — live AGG rows from the twice-daily cron.
+    Single-contract rows are historical backfill and are not a live tier."""
     df = conn.execute(
         "SELECT * FROM oi_funding WHERE granularity='1h'"
     ).fetchdf()
@@ -180,10 +180,13 @@ def test_okx_oi_1h(conn):
         pytest.skip("No 1h OI data yet")
 
     assert {"inst_id", "ts", "oi_usd", "funding_rate"}.issubset(df.columns), "schema drift"
-    assert df["ts"].max() > (utcnow() - timedelta(hours=14)), \
-        "OKX 1h backbone stale (>14h — twice-daily collector down)"
-    # funding must be forward-filled, not all-null
-    assert df["funding_rate"].notna().any(), "1h funding_rate all null — join broke"
+    agg = df[df["inst_id"].str.endswith("-AGG-SWAP")]
+    assert not agg.empty, "no AGG rows in 1h layer — live backbone missing"
+    latest_by_inst = agg.groupby("inst_id")["ts"].max()
+    assert (latest_by_inst > (utcnow() - timedelta(hours=14))).all(), \
+        f"OKX 1h AGG backbone stale: {latest_by_inst.to_dict()}"
+    # funding must be forward-filled, not all-null, on the live rows.
+    assert agg["funding_rate"].notna().any(), "1h AGG funding_rate all null — join broke"
     # All inst_ids must be in the known set. AGG rows come from the cron collector
     # (rubik endpoint, see okx_oi.py SCOPE WARNING); single-contract rows from
     # backfill_oi_funding.py. Guard: cron must not mislabel AGG data under a
@@ -191,14 +194,12 @@ def test_okx_oi_1h(conn):
     _valid_1h = {"BTC-AGG-SWAP", "ETH-AGG-SWAP", "BTC-USDT-SWAP", "ETH-USDT-SWAP"}
     unexpected = set(df["inst_id"]) - _valid_1h
     assert not unexpected, f"unexpected inst_ids in 1h layer: {sorted(unexpected)}"
-    assert df["inst_id"].str.endswith("-AGG-SWAP").any(), \
-        "no AGG rows in 1h layer — cron collector (okx_oi.py) may be mislabeling"
 
 
 @pytest.mark.skipif(not DB_PATH.exists(), reason="DB not initialized")
 def test_okx_oi_1d(conn):
-    """OKX 1d backbone — AGG rows (cron, ~218d) + single-contract rows (backfill, ~968d).
-    Long sample base for 90-day OI percentiles in priced-in-check."""
+    """OKX 1d backbone — live AGG rows from the daily cron.
+    Single-contract rows are historical backfill and are not a live tier."""
     df = conn.execute(
         "SELECT * FROM oi_funding WHERE granularity='1d'"
     ).fetchdf()
@@ -211,15 +212,15 @@ def test_okx_oi_1d(conn):
     _valid_1d = {"BTC-AGG-SWAP", "ETH-AGG-SWAP", "BTC-USDT-SWAP", "ETH-USDT-SWAP"}
     unexpected = set(df["inst_id"]) - _valid_1d
     assert not unexpected, f"unexpected inst_ids in 1d layer: {sorted(unexpected)}"
-    assert df["inst_id"].str.endswith("-AGG-SWAP").any(), \
-        "no AGG rows in 1d layer — cron collector (okx_oi.py) may be mislabeling"
-    # The whole point: need >=90 daily points per instrument for a 90d window.
-    # Use single-contract series (longest history) to verify.
-    per_inst = df[df["inst_id"].isin({"BTC-USDT-SWAP", "ETH-USDT-SWAP"})].groupby("inst_id").size().min()
+    agg = df[df["inst_id"].str.endswith("-AGG-SWAP")]
+    assert not agg.empty, "no AGG rows in 1d layer — live backbone missing"
+    latest_by_inst = agg.groupby("inst_id")["ts"].max()
+    assert (latest_by_inst > (utcnow() - timedelta(days=2))).all(), \
+        f"OKX 1d AGG backbone stale: {latest_by_inst.to_dict()}"
+    # The percentile base needs >=90 daily points per live instrument.
+    per_inst = agg.groupby("inst_id").size().min()
     assert per_inst >= 90, \
-        f"1d backbone only {per_inst} pts/inst — 90d percentile needs >=90"
-    assert df["ts"].max() > (utcnow() - timedelta(days=2)), \
-        "OKX 1d backbone stale (>2 days — daily collector down)"
+        f"1d AGG backbone only {per_inst} pts/inst — 90d percentile needs >=90"
 
 
 # ─── events / sightings ─────────────────────────────────────────────

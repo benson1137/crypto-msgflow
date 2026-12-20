@@ -1,4 +1,5 @@
-"""X (Twitter) KOL collector via twitterapi.io — P0."""
+"""X (Twitter) KOL collector — P0."""
+import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -43,21 +44,34 @@ class XKolCollector(BaseCollector):
 
     def fetch(self) -> list[dict[str, Any]]:
         """Fetch recent tweets for each KOL."""
-        if not self.api_key:
-            raise SchemaDrift("twitter.api_key not configured")
+        provider = os.getenv("X_KOL_PROVIDER", "twitterapi").strip().lower()
+        if provider == "sorsa":
+            key = os.getenv("SORSA_API_KEY", "").strip()
+            if not key:
+                raise SchemaDrift("SORSA_API_KEY not configured")
+            headers = {"ApiKey": key}
+        elif provider == "twitterapi":
+            if not self.api_key:
+                raise SchemaDrift("twitter.api_key not configured")
+            headers = {"X-API-Key": self.api_key}
+        else:
+            raise SchemaDrift("Unknown X_KOL_PROVIDER")
 
         rows = []
-        headers = {"X-API-Key": self.api_key}
-
         with httpx.Client(timeout=15, headers=headers) as client:
             for handle in self.kols:
                 self.limiter.wait()
-
-                # Endpoint shape per twitterapi.io — VERIFY (Appendix A #4)
-                resp = client.get(
-                    f"{TWITTERAPI_BASE}/twitter/user/last_tweets",
-                    params={"userName": handle},
-                )
+                if provider == "sorsa":
+                    resp = client.post(
+                        "https://api.sorsa.io/v3/user-tweets",
+                        json={"username": handle.lstrip("@"), "with_replies": False},
+                        follow_redirects=False,
+                    )
+                else:
+                    resp = client.get(
+                        f"{TWITTERAPI_BASE}/twitter/user/last_tweets",
+                        params={"userName": handle},
+                    )
 
                 if resp.status_code == 429:
                     from collectors.rate_limit import RateLimited
@@ -65,6 +79,31 @@ class XKolCollector(BaseCollector):
                 resp.raise_for_status()
 
                 data = resp.json()
+                if provider == "sorsa":
+                    if not isinstance(data, dict) or not isinstance(data.get("tweets"), list):
+                        raise SchemaDrift(f"Missing Sorsa tweets array for {handle}")
+                    seen = set()
+                    for post in data["tweets"]:
+                        if not isinstance(post, dict):
+                            raise SchemaDrift(f"Invalid Sorsa post for {handle}")
+                        if post.get("is_reply") or post.get("retweeted_status"):
+                            continue
+                        tid = post.get("id")
+                        if not isinstance(tid, str) or not tid.isdigit() or not post.get("created_at"):
+                            raise SchemaDrift(f"Invalid Sorsa ID or timestamp for {handle}")
+                        if tid in seen:
+                            continue
+                        seen.add(tid)
+                        rows.append({
+                            "id": tid,
+                            "author": handle,
+                            "ts": self._parse_ts(post["created_at"]),
+                            "text": post.get("full_text") or "",
+                            "reply_count": post.get("reply_count") or 0,
+                            "rt_count": post.get("retweet_count") or 0,
+                            "like_count": post.get("likes_count") or 0,
+                        })
+                    continue
 
                 # twitterapi.io shape (verified 2026-07-17): data.data.tweets is the list
                 inner = data.get("data")

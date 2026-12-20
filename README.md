@@ -30,7 +30,7 @@
 | CFTC | `cftc_cot` | COT 持仓报告（金银） | 无（公开数据） |
 | OKX | `okx_oi` / `okx_oi_1h` / `okx_price` | BTC/ETH 永续 OI+funding（15m 实时 + 1h 骨架）、价格历史 | 无（公开行情） |
 | RSS | `rss` | coindesk / cointelegraph / theblock / FOMC | 无 |
-| X/Twitter | `x_kol` | KOL 推文 | twitterapi.io key |
+| X/Twitter | `x_kol` | KOL 推文 | 可选 [Sorsa](https://api.sorsa.io/migrate-from-twitterapi-io)，需单独配置 |
 | BigData | `bigdata` | COIN/MSTR/MARA/RIOT/HOOD/CLSK 财报 | API key |
 | FOMC | `fomc` | 议息前瞻日程 | 无 |
 | Polymarket | `polymarket` | Fed/CPI/BTC 预测市场隐含概率 | 无（公开 API） |
@@ -84,7 +84,9 @@ python3 -m collectors.okx_oi    # 拥挤度实时纹理（rt15，15 分钟一次
 python3 -m collectors.okx_oi_1h # OI 1h 骨架（一天两次，可回补 30 天窗）
 python3 -m collectors.okx_price # 价格历史 1h OHLCV（verdict 回填用，可回溯）
 python3 -m collectors.rss       # 新闻 + FOMC 声明
-python3 -m collectors.x_kol     # X KOL
+# TwitterAPI.io 已停止服务。启用 Sorsa 前请在进程环境中单独设置 SORSA_API_KEY。
+# 每次运行每个账号读取一页，按请求计费。定时运行时也需显式设置 X_KOL_PROVIDER。
+X_KOL_PROVIDER=sorsa python3 -m collectors.x_kol     # X KOL
 python3 -m collectors.bigdata   # 加密股财报日历
 python3 -m collectors.fomc      # FOMC 议息日程
 python3 -m collectors.polymarket      # Polymarket 预测市场隐含概率
